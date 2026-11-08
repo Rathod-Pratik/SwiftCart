@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Cart;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
@@ -10,6 +11,7 @@ use App\Notifications\NewOrderReceived;
 use App\Notifications\OrderStatusUpdated;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -106,15 +108,28 @@ class OrderController extends Controller
             ]);
 
             $userId = auth()->id();
-            $page = $validationData['page'] ?? 1;
-            $perPage = $validationData['per_page'] ?? 10;
+            $page = (int) ($validationData['page'] ?? 1);
+            $perPage = (int) ($validationData['per_page'] ?? 10);
 
             $cacheKey = "orders:user:{$userId}:page:{$page}:per_page:{$perPage}";
 
+            class_exists(LengthAwarePaginator::class);
+
             $orders = Cache::tags(["orders:user:{$userId}"])
                 ->remember($cacheKey, now()->addMinutes(10), function () use ($userId, $perPage) {
-                    return Order::where('user_id', $userId)->paginate($perPage);
+                    return Order::with('items')
+                        ->where('user_id', $userId)
+                        ->latest()
+                        ->paginate($perPage);
                 });
+
+            if ($orders instanceof \__PHP_Incomplete_Class || ! is_object($orders) || ! method_exists($orders, 'isEmpty')) {
+                Cache::tags(["orders:user:{$userId}"])->flush();
+                $orders = Order::with('items')
+                    ->where('user_id', $userId)
+                    ->latest()
+                    ->paginate($perPage);
+            }
 
             if ($orders->isEmpty()) {
                 return response()->json([
@@ -211,6 +226,27 @@ class OrderController extends Controller
                 }
                 OrderItem::insert($itemsData);
 
+                // Clear ordered products from the user's cart
+                $purchasedProductIds = array_column($itemsData, 'product_id');
+                Cart::where('user_id', $request->user()->id)
+                    ->whereIn('product_id', $purchasedProductIds)
+                    ->delete();
+
+                // Sync profile phone & address if not previously set
+                $currentUser = $request->user();
+                if ($currentUser) {
+                    $profileUpdates = [];
+                    if (empty($currentUser->phone) && !empty($validated['shipping_phone'])) {
+                        $profileUpdates['phone'] = $validated['shipping_phone'];
+                    }
+                    if (empty($currentUser->address) && !empty($validated['shipping_address'])) {
+                        $profileUpdates['address'] = $validated['shipping_address'];
+                    }
+                    if (!empty($profileUpdates)) {
+                        $currentUser->update($profileUpdates);
+                    }
+                }
+
                 try {
                     $vendorGroups = [];
                     foreach ($itemsData as $item) {
@@ -238,6 +274,7 @@ class OrderController extends Controller
                 'success' => true,
                 'message' => 'Order created successfully',
                 'data' => $order,
+                'cart_count' => Cart::where('user_id', $request->user()->id)->count(),
             ], 201);
         } catch (ValidationException $e) {
             return response()->json([

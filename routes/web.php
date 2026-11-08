@@ -31,11 +31,50 @@ Route::get('/login', function () {
 })->name('login');
 
 Route::get('/cart', function () {
-    return view('customer.cart.index');
+    $cartItems = auth()->check()
+        ? Cart::where('user_id', auth()->id())
+            ->whereHas('product')
+            ->with(['product.category'])
+            ->latest()
+            ->get()
+        : collect();
+
+    return view('customer.cart.index', compact('cartItems'));
 })->name('cart');
 
+Route::get('/order', function () {
+    $user = auth()->user();
+    $cartItems = Cart::where('user_id', $user->id)
+        ->whereHas('product')
+        ->with(['product.category'])
+        ->latest()
+        ->get();
+
+    $confirmedOrder = null;
+    if (request()->filled('order_id')) {
+        $confirmedOrder = Order::where('id', request('order_id'))
+            ->where('user_id', $user->id)
+            ->with(['items.product'])
+            ->first();
+    }
+
+    $latestOrder = Order::where('user_id', $user->id)->latest()->first();
+
+    return view('customer.Order.index', compact('cartItems', 'confirmedOrder', 'latestOrder'));
+})->middleware(['auth'])->name('customer.order');
+
+Route::get('/checkout', fn () => redirect()->route('customer.order'))->name('checkout');
+
 Route::get('/wishlist', function () {
-    return view('customer.wishlist.index');
+    $wishlistItems = auth()->check()
+        ? Wishlist::where('user_id', auth()->id())
+            ->whereHas('product')
+            ->with(['product.category'])
+            ->latest()
+            ->get()
+        : collect();
+
+    return view('customer.wishlist.index', compact('wishlistItems'));
 })->name('wishlist');
 
 Route::get('/profile', function () {

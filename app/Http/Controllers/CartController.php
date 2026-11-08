@@ -5,8 +5,10 @@ namespace App\Http\Controllers;
 use App\Models\Cart;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
@@ -41,15 +43,28 @@ class CartController extends Controller
             ]);
 
             $userId = auth()->id();
-            $page = $validation['page'] ?? 1;
-            $perPage = $validation['per_page'] ?? 10;
+            $page = (int) ($validation['page'] ?? 1);
+            $perPage = (int) ($validation['per_page'] ?? 10);
 
             $cacheKey = "carts:user:{$userId}:page:{$page}:per_page:{$perPage}";
 
+            class_exists(LengthAwarePaginator::class);
+
             $carts = Cache::tags(["carts:user:{$userId}"])
                 ->remember($cacheKey, now()->addMinutes(10), function () use ($userId, $perPage) {
-                    return Cart::where('user_id', $userId)->paginate($perPage);
+                    return Cart::with('product')
+                        ->where('user_id', $userId)
+                        ->latest()
+                        ->paginate($perPage);
                 });
+
+            if ($carts instanceof \__PHP_Incomplete_Class || ! is_object($carts) || ! method_exists($carts, 'isEmpty')) {
+                Cache::tags(["carts:user:{$userId}"])->flush();
+                $carts = Cart::with('product')
+                    ->where('user_id', $userId)
+                    ->latest()
+                    ->paginate($perPage);
+            }
 
             if ($carts->isEmpty()) {
                 return response()->json([
@@ -70,10 +85,33 @@ class CartController extends Controller
                 'errors' => $e->errors(),
             ], 422);
         } catch (Throwable $e) {
+            Log::error('Error occurred while fetching carts', ['exception' => $e]);
+
             return response()->json([
                 'success' => false,
                 'message' => 'Error occurred while fetching carts',
             ], 500);
+        }
+    }
+
+    /**
+     * Get the total cart item count for the authenticated user.
+     */
+    public function count(Request $request)
+    {
+        try {
+            $userId = $request->user()->id;
+            $count = Cart::where('user_id', $userId)->count();
+
+            return response()->json([
+                'success' => true,
+                'count' => $count,
+            ]);
+        } catch (Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'count' => 0,
+            ]);
         }
     }
 
@@ -94,6 +132,7 @@ class CartController extends Controller
                 return response()->json([
                     'success' => false,
                     'message' => 'Item already in cart',
+                    'cart_count' => Cart::where('user_id', $request->user()->id)->count(),
                 ], 409);
             }
 
@@ -101,10 +140,13 @@ class CartController extends Controller
             $cart = Cart::create($validatedData);
             // No manual Cache::flush() needed — CartObserver::created() handles it
 
+            $cartCount = Cart::where('user_id', $request->user()->id)->count();
+
             return response()->json([
                 'success' => true,
                 'message' => 'Item added to cart successfully',
                 'data' => $cart,
+                'cart_count' => $cartCount,
             ]);
         } catch (ValidationException $e) {
             return response()->json([
@@ -139,11 +181,13 @@ class CartController extends Controller
 
             $cart->update($validatedData);
             // No manual Cache::flush() needed — CartObserver::updated() handles it
+            $cartCount = Cart::where('user_id', $cart->user_id)->count();
 
             return response()->json([
                 'success' => true,
                 'message' => 'Cart item updated successfully',
-                'data' => $cart,
+                'data' => $cart->load('product'),
+                'cart_count' => $cartCount,
             ]);
         } catch (ValidationException $e) {
             return response()->json([
@@ -162,18 +206,45 @@ class CartController extends Controller
     }
 
     /**
+     * Clear all items in the user's cart.
+     */
+    public function clear(Request $request)
+    {
+        try {
+            $userId = $request->user()->id;
+            Cart::where('user_id', $userId)->delete();
+            // CartObserver::deleted() or manual tag flush
+            Cache::tags(["carts:user:{$userId}"])->flush();
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Cart cleared successfully',
+                'cart_count' => 0,
+            ]);
+        } catch (Throwable $e) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Error occurred while clearing cart',
+            ], 500);
+        }
+    }
+
+    /**
      * Remove the specified resource from storage.
      */
     public function destroy(Cart $cart)
     {
         try {
             Gate::authorize('delete', $cart);
+            $userId = $cart->user_id;
             $cart->delete();
             // No manual Cache::flush() needed — CartObserver::deleted() handles it
+            $cartCount = Cart::where('user_id', $userId)->count();
 
             return response()->json([
                 'success' => true,
                 'message' => 'Cart item removed successfully',
+                'cart_count' => $cartCount,
             ]);
         } catch (AuthorizationException $e) {
             throw $e;

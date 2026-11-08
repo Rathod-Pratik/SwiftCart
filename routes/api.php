@@ -127,6 +127,9 @@ Route::middleware('web')->group(function (): void {
         });
 
         Route::prefix('wishlists')->group(function (): void {
+            Route::get('/count', [WishlistController::class, 'count']);
+            Route::post('/toggle', [WishlistController::class, 'toggle']);
+            Route::delete('/product/{productId}', [WishlistController::class, 'destroyByProduct']);
             Route::get('/', [WishlistController::class, 'index']);
             Route::post('/', [WishlistController::class, 'store']);
             Route::get('/{wishlist}', [WishlistController::class, 'show']);
@@ -138,6 +141,8 @@ Route::middleware('web')->group(function (): void {
             Route::delete('/{review}', [ReviewController::class, 'destroy']);
         });
         Route::prefix('cart')->group(function (): void {
+            Route::get('/count', [CartController::class, 'count']);
+            Route::delete('/clear', [CartController::class, 'clear']);
             Route::get('/', [CartController::class, 'index']);
             Route::post('/', [CartController::class, 'store']);
             Route::patch('/{cart}', [CartController::class, 'update']);

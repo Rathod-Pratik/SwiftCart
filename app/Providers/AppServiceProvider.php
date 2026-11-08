@@ -44,6 +44,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        ini_set('unserialize_callback_func', 'spl_autoload_call');
+
         Cart::observe(CartObserver::class);
         Wishlist::observe(WishlistObserver::class);
         Category::observe(CategoryObserver::class);

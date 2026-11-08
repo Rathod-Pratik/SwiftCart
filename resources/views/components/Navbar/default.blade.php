@@ -5,6 +5,9 @@
     $dashboardRoute = null;
     $notificationRoute = url('/notifications');
 
+    $cartCount = 0;
+    $wishlistCount = 0;
+
     if ($authUser) {
         $authInitials = collect(explode(' ', $authUser->name ?? 'User'))
             ->filter()
@@ -24,6 +27,9 @@
         $notificationRoute = $authUser->isAdmin()
             ? route('admin.notification')
             : url('/notifications');
+
+        $cartCount = \App\Models\Cart::where('user_id', $authUser->id)->count();
+        $wishlistCount = \App\Models\Wishlist::where('user_id', $authUser->id)->count();
     }
 @endphp
 
@@ -73,15 +79,23 @@
     {{-- Auth / Guest Actions (Desktop) --}}
     <div class="hidden md:flex items-center gap-2 shrink-0">
       @auth
-        <a href="{{ url('/wishlist') }}" title="My Wishlist"
+        <a href="{{ url('/wishlist') }}" title="My Wishlist" id="nav-wishlist-btn"
            class="relative flex h-10 w-10 items-center justify-center rounded-xl text-white transition duration-200 hover:bg-white/10 hover:text-[#d09523]">
           <x-lucide-heart class="h-5 w-5" />
+          <span id="nav-wishlist-badge"
+                class="{{ $wishlistCount > 0 ? 'flex' : 'hidden' }} absolute -top-1 -right-1 items-center justify-center min-w-5 h-5 px-1.5 text-[10px] font-bold text-white bg-red-500 rounded-full ring-2 ring-[#204d4f]">
+            {{ $wishlistCount > 99 ? '99+' : $wishlistCount }}
+          </span>
           <span class="sr-only">Wishlist</span>
         </a>
 
-        <a href="{{ url('/cart') }}" title="Shopping Cart"
+        <a href="{{ url('/cart') }}" title="Shopping Cart" id="nav-cart-btn"
            class="relative flex h-10 w-10 items-center justify-center rounded-xl text-white transition duration-200 hover:bg-white/10 hover:text-[#d09523]">
           <x-lucide-shopping-cart class="h-5 w-5" />
+          <span id="nav-cart-badge"
+                class="{{ $cartCount > 0 ? 'flex' : 'hidden' }} absolute -top-1 -right-1 items-center justify-center min-w-5 h-5 px-1.5 text-[10px] font-bold text-white bg-[#d09523] rounded-full ring-2 ring-[#204d4f]">
+            {{ $cartCount > 99 ? '99+' : $cartCount }}
+          </span>
           <span class="sr-only">Cart</span>
         </a>
 
@@ -180,16 +194,28 @@
           </li>
 
           <li>
-            <a href="{{ url('/wishlist') }}" class="flex items-center gap-3 py-2 text-white hover:text-[#d09523] transition">
-              <x-lucide-heart class="h-4 w-4 text-[#d09523]" />
-              <span>Wishlist</span>
+            <a href="{{ url('/wishlist') }}" class="flex items-center justify-between py-2 text-white hover:text-[#d09523] transition">
+              <span class="flex items-center gap-3">
+                <x-lucide-heart class="h-4 w-4 text-[#d09523]" />
+                <span>Wishlist</span>
+              </span>
+              <span id="nav-mobile-wishlist-badge"
+                    class="{{ $wishlistCount > 0 ? 'inline-flex' : 'hidden' }} items-center justify-center px-2 py-0.5 text-xs font-bold text-white bg-red-500 rounded-full">
+                {{ $wishlistCount > 99 ? '99+' : $wishlistCount }}
+              </span>
             </a>
           </li>
 
           <li>
-            <a href="{{ url('/cart') }}" class="flex items-center gap-3 py-2 text-white hover:text-[#d09523] transition">
-              <x-lucide-shopping-cart class="h-4 w-4 text-[#d09523]" />
-              <span>Cart</span>
+            <a href="{{ url('/cart') }}" class="flex items-center justify-between py-2 text-white hover:text-[#d09523] transition">
+              <span class="flex items-center gap-3">
+                <x-lucide-shopping-cart class="h-4 w-4 text-[#d09523]" />
+                <span>Cart</span>
+              </span>
+              <span id="nav-mobile-cart-badge"
+                    class="{{ $cartCount > 0 ? 'inline-flex' : 'hidden' }} items-center justify-center px-2 py-0.5 text-xs font-bold text-white bg-[#d09523] rounded-full">
+                {{ $cartCount > 99 ? '99+' : $cartCount }}
+              </span>
             </a>
           </li>
 
@@ -267,5 +293,85 @@
         window.location.href = '{{ route('login') }}';
       }
     };
+
+    // Global helpers to manage customer navbar badges
+    window.updateNavbarCartBadge = (count) => {
+      const desktopBadge = document.getElementById('nav-cart-badge');
+      const mobileBadge = document.getElementById('nav-mobile-cart-badge');
+      const num = Math.max(0, parseInt(count, 10) || 0);
+
+      const updateEl = (el, isFlex) => {
+        if (!el) return;
+        if (num > 0) {
+          el.textContent = num > 99 ? '99+' : num;
+          el.classList.remove('hidden');
+          el.classList.add(isFlex ? 'flex' : 'inline-flex');
+        } else {
+          el.textContent = '0';
+          el.classList.add('hidden');
+          el.classList.remove(isFlex ? 'flex' : 'inline-flex');
+        }
+      };
+
+      updateEl(desktopBadge, true);
+      updateEl(mobileBadge, false);
+    };
+
+    window.incrementNavbarCartBadge = (by = 1) => {
+      const desktopBadge = document.getElementById('nav-cart-badge');
+      let current = 0;
+      if (desktopBadge && !desktopBadge.classList.contains('hidden')) {
+        current = parseInt(desktopBadge.textContent, 10) || 0;
+      }
+      window.updateNavbarCartBadge(current + by);
+    };
+
+    window.updateNavbarWishlistBadge = (count) => {
+      const desktopBadge = document.getElementById('nav-wishlist-badge');
+      const mobileBadge = document.getElementById('nav-mobile-wishlist-badge');
+      const num = Math.max(0, parseInt(count, 10) || 0);
+
+      const updateEl = (el, isFlex) => {
+        if (!el) return;
+        if (num > 0) {
+          el.textContent = num > 99 ? '99+' : num;
+          el.classList.remove('hidden');
+          el.classList.add(isFlex ? 'flex' : 'inline-flex');
+        } else {
+          el.textContent = '0';
+          el.classList.add('hidden');
+          el.classList.remove(isFlex ? 'flex' : 'inline-flex');
+        }
+      };
+
+      updateEl(desktopBadge, true);
+      updateEl(mobileBadge, false);
+    };
+
+    window.incrementNavbarWishlistBadge = (by = 1) => {
+      const desktopBadge = document.getElementById('nav-wishlist-badge');
+      let current = 0;
+      if (desktopBadge && !desktopBadge.classList.contains('hidden')) {
+        current = parseInt(desktopBadge.textContent, 10) || 0;
+      }
+      window.updateNavbarWishlistBadge(current + by);
+    };
+
+    // Listen to custom sync events
+    window.addEventListener('cart-updated', (e) => {
+      if (typeof e.detail?.count === 'number') {
+        window.updateNavbarCartBadge(e.detail.count);
+      } else {
+        window.incrementNavbarCartBadge(1);
+      }
+    });
+
+    window.addEventListener('wishlist-updated', (e) => {
+      if (typeof e.detail?.count === 'number') {
+        window.updateNavbarWishlistBadge(e.detail.count);
+      } else {
+        window.incrementNavbarWishlistBadge(1);
+      }
+    });
   })();
 </script>
