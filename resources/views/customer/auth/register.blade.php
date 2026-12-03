@@ -38,7 +38,7 @@
                                 <x-input  name="password_confirmation" type="password" placeholder="Confirm Password" />
                             </div>
 
-                            <x-button type="submit" class="bg-[#d09523] hover:bg-[#f4b942] cursor-pointer mt-5  font-semibold  text-gray-100 w-full py-4 rounded-lg  transition-all duration-300 ease-in-out flex items-center justify-center focus:shadow-outline focus:outline-none">
+                            <x-button type="submit" class="mt-5 w-full py-4">
                                 Sign Up
                             </x-button>
 

@@ -82,6 +82,16 @@ test('web signup redirects with validation errors', function () {
         ]);
 });
 
+test('signup page submits to the signup api', function () {
+
+    $response = $this->get('/register');
+
+    $response->assertSuccessful()
+        ->assertSee('action="/api/signup"', false)
+        ->assertSee('name="password_confirmation"', false)
+        ->assertSee('name="_token"', false);
+});
+
 test('login returns custom validation errors on empty payload', function () {
 
     $response = $this->postJson('/api/login', []);
